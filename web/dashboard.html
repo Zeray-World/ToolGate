@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0f1419">
+<title>本地工具 API · 控制面板</title>
+<style>
+  :root{
+    --bg:#0f1419; --card:#161b22; --card2:#1c2229; --line:#263041;
+    --fg:#e6edf3; --dim:#8b949e; --accent:#58a6ff; --ok:#3fb950;
+    --err:#f85149; --warn:#d29922; --radius:14px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;background:var(--bg);color:var(--fg);
+    font-family:system-ui,-apple-system,"Microsoft YaHei","PingFang SC",sans-serif;
+    line-height:1.6;padding-bottom:40px;
+  }
+  header{
+    padding:18px 16px 12px;position:sticky;top:0;z-index:20;
+    background:rgba(15,20,25,.92);backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--line);
+  }
+  h1{margin:0;font-size:18px;display:flex;align-items:center;gap:8px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);
+       box-shadow:0 0 0 4px rgba(63,185,80,.15)}
+  .sub{color:var(--dim);font-size:12px;margin-top:3px}
+  main{max-width:780px;margin:0 auto;padding:16px}
+
+  /* 登录卡 */
+  .login{max-width:420px;margin:8vh auto;padding:26px 22px;background:var(--card);
+         border:1px solid var(--line);border-radius:var(--radius)}
+  .login h2{margin:0 0 4px;font-size:19px}
+  .login p{color:var(--dim);font-size:13px;margin:0 0 18px}
+  label{display:block;font-size:12px;color:var(--dim);margin:14px 0 6px}
+  input,select{
+    width:100%;padding:12px 14px;font-size:15px;color:var(--fg);
+    background:var(--card2);border:1px solid var(--line);border-radius:10px;
+    outline:none;font-family:inherit;
+  }
+  input:focus,select:focus{border-color:var(--accent)}
+  button{
+    font-family:inherit;font-size:15px;border:none;border-radius:10px;
+    cursor:pointer;transition:.15s;
+  }
+  .btn-primary{width:100%;padding:13px;background:var(--accent);color:#04121f;
+               font-weight:600;margin-top:20px}
+  .btn-primary:active{transform:scale(.985);opacity:.9}
+  .err{color:var(--err);font-size:13px;margin-top:12px;min-height:18px}
+
+  /* 工具卡 */
+  .toolbar{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center}
+  .chip{
+    padding:6px 13px;background:var(--card);border:1px solid var(--line);
+    border-radius:999px;font-size:12.5px;color:var(--dim);cursor:pointer;
+  }
+  .chip.on{background:rgba(88,166,255,.15);border-color:var(--accent);color:var(--accent)}
+  .chip.danger.on{background:rgba(248,81,73,.15);border-color:var(--err);color:var(--err)}
+
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    margin-bottom:12px;overflow:hidden;
+  }
+  .card-head{
+    padding:14px 16px;display:flex;justify-content:space-between;
+    align-items:flex-start;gap:10px;cursor:pointer;
+  }
+  .card-head h3{margin:0;font-size:15px;display:flex;align-items:center;gap:7px}
+  .badge{
+    font-size:10.5px;padding:2px 8px;border-radius:6px;font-weight:500;
+    background:#21262d;color:var(--dim);white-space:nowrap;
+  }
+  .badge.g{background:rgba(63,185,80,.15);color:#56d364}
+  .badge.u{background:rgba(88,166,255,.15);color:var(--accent)}
+  .badge.a{background:rgba(248,81,73,.15);color:var(--err)}
+  .desc{color:var(--dim);font-size:12.5px;margin:4px 0 0;font-weight:400}
+  .slug{font-family:Consolas,monospace;font-size:11px;color:#6e7681;margin-top:3px}
+  .locked{opacity:.45}
+
+  .card-body{padding:0 16px 16px;display:none}
+  .card.open .card-body{display:block}
+  .field{margin-bottom:11px}
+  .field label{margin:0 0 5px}
+  .row-btns{display:flex;gap:9px;margin-top:14px}
+  .btn-run{flex:1;padding:12px;background:var(--accent);color:#04121f;font-weight:600}
+  .btn-ghost{padding:12px 16px;background:var(--card2);color:var(--dim);
+             border:1px solid var(--line)}
+
+  .result{
+    margin-top:13px;padding:12px;border-radius:10px;font-size:13px;
+    font-family:Consolas,"Courier New",monospace;white-space:pre-wrap;
+    word-break:break-word;max-height:340px;overflow:auto;display:none;
+  }
+  .result.show{display:block}
+  .result.ok{background:rgba(63,185,80,.08);border:1px solid rgba(63,185,80,.3)}
+  .result.bad{background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.3)}
+  .meta{font-size:11px;color:var(--dim);margin-top:7px;font-family:inherit}
+
+  .empty{text-align:center;color:var(--dim);padding:50px 20px;font-size:14px}
+  .toast{
+    position:fixed;left:50%;bottom:28px;transform:translate(-50%,80px);
+    background:#21262d;border:1px solid var(--line);padding:11px 20px;
+    border-radius:999px;font-size:13px;opacity:0;transition:.28s;z-index:99;
+    pointer-events:none;white-space:nowrap;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  @media(max-width:420px){ main{padding:12px} .card-head{padding:12px 13px} }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span class="dot" id="dot"></span>本地工具 API</h1>
+  <div class="sub" id="subtitle">请输入 API Key 连接</div>
+</header>
+
+<!-- 登录 -->
+<div id="loginView" class="login">
+  <h2>连接服务器</h2>
+  <p>输入管理员给你的 API Key。勾选“记住”，下次打开免输入。</p>
+  <label>API Key</label>
+  <input id="keyInput" type="password" placeholder="tk_..." autocomplete="off">
+  <label style="display:flex;align-items:center;gap:8px;margin-top:14px;color:var(--dim)">
+    <input type="checkbox" id="remember" checked style="width:auto">
+    记住这台设备
+  </label>
+  <button class="btn-primary" id="loginBtn">连接</button>
+  <div class="err" id="loginErr"></div>
+</div>
+
+<!-- 主界面 -->
+<div id="mainView" style="display:none">
+  <main>
+    <div class="toolbar" id="filters"></div>
+    <div id="toolList"></div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var KEY_STORE = "ltapi_key";
+  var state = { key:"", role:"guest", tools:[], filter:"全部" };
+
+  var $ = function(id){ return document.getElementById(id); };
+
+  // 隐私模式 / 禁用存储时 localStorage 会直接抛异常，不能让它中断登录流程
+  function storeGet(k){
+    try{ return localStorage.getItem(k); }catch(e){ return null; }
+  }
+  function storeSet(k, v){
+    try{ localStorage.setItem(k, v); return true; }catch(e){ return false; }
+  }
+  function storeDel(k){
+    try{ localStorage.removeItem(k); }catch(e){}
+  }
+
+  function toast(msg, bad){
+    var t = $("toast");
+    t.textContent = msg;
+    t.style.borderColor = bad ? "var(--err)" : "var(--line)";
+    t.classList.add("show");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function(){ t.classList.remove("show"); }, 2200);
+  }
+
+  function api(path, opts){
+    opts = opts || {};
+    var url = path + (path.indexOf("?") >= 0 ? "&" : "?") + "key=" + encodeURIComponent(state.key);
+    return fetch(url, opts).then(function(r){
+      return r.json().then(function(d){ return { status:r.status, data:d }; });
+    });
+  }
+
+  function esc(s){
+    return String(s == null ? "" : s)
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+      .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  }
+
+  function roleBadge(r){
+    if(r === "admin") return '<span class="badge a">管理员</span>';
+    if(r === "user")  return '<span class="badge u">普通</span>';
+    return '<span class="badge g">访客</span>';
+  }
+
+  // ---------------- 登录
+
+  function login(key){
+    state.key = key;
+    $("loginErr").textContent = "";
+    $("loginBtn").disabled = true;
+    $("loginBtn").textContent = "连接中…";
+
+    api("/api/tools").then(function(res){
+      $("loginBtn").disabled = false;
+      $("loginBtn").textContent = "连接";
+      if(res.status === 401){
+        $("loginErr").textContent = "Key 无效或已被禁用。";
+        return;
+      }
+      if(!res.data || !res.data.ok){
+        $("loginErr").textContent = (res.data && res.data.message) || "连接失败。";
+        return;
+      }
+      state.role = res.data.role || "guest";
+      state.tools = res.data.tools || [];
+      if($("remember").checked){
+        if(!storeSet(KEY_STORE, key)) toast("浏览器禁止存储，本次有效", true);
+      } else storeDel(KEY_STORE);
+
+      $("loginView").style.display = "none";
+      $("mainView").style.display = "block";
+      $("subtitle").textContent = "已连接 · " + roleName(state.role) +
+        " · 共 " + state.tools.length + " 个工具" +
+        (res.data.key_name ? " · " + res.data.key_name : "");
+      renderFilters();
+      renderTools();
+    }).catch(function(e){
+      $("loginBtn").disabled = false;
+      $("loginBtn").textContent = "连接";
+      $("loginErr").textContent = "连接不上服务器，检查 wifi 与地址是否正确。";
+    });
+  }
+
+  function roleName(r){
+    return r === "admin" ? "管理员" : (r === "user" ? "普通用户" : "访客");
+  }
+
+  // ---------------- 工具列表
+
+  function renderFilters(){
+    var groups = ["全部"];
+    state.tools.forEach(function(t){
+      if(groups.indexOf(t.group) < 0) groups.push(t.group);
+    });
+    var el = $("filters");
+    el.innerHTML = groups.map(function(g){
+      return '<span class="chip' + (g === state.filter ? " on" : "") +
+             '" data-g="' + esc(g) + '">' + esc(g) + '</span>';
+    }).join("");
+    Array.prototype.forEach.call(el.children, function(c){
+      c.onclick = function(){
+        state.filter = c.getAttribute("data-g");
+        renderFilters(); renderTools();
+      };
+    });
+  }
+
+  function renderTools(){
+    var list = [];
+    state.tools.forEach(function(t, i){
+      if(state.filter === "全部" || t.group === state.filter) list.push(i);
+    });
+    if(!list.length){
+      $("toolList").innerHTML = '<div class="empty">这个分组下还没有工具<br>' +
+        '<span style="font-size:12px">在电脑端桌面程序里添加</span></div>';
+      return;
+    }
+    $("toolList").innerHTML = list.map(function(i){
+      var t = state.tools[i];
+      var lv = t.min_role === "admin" ? "a" : (t.min_role === "user" ? "u" : "g");
+      var params = (t.params || []).map(function(p, j){
+        var id = "p_" + i + "_" + j;
+        var input;
+        if(p.type === "select" && (p.options || []).length){
+          input = '<select id="' + id + '">' + p.options.map(function(o){
+            return '<option' + (o === p.default ? " selected" : "") + '>' + esc(o) + '</option>';
+          }).join("") + '</select>';
+        } else if(p.type === "bool"){
+          input = '<select id="' + id + '"><option value="">默认</option>' +
+                  '<option value="1">是</option><option value="0">否</option></select>';
+        } else {
+          input = '<input id="' + id + '" type="' + (p.type === "number" ? "number" : "text") +
+                  '" placeholder="' + esc(p.default || "") + '" value="' + esc(p.default || "") + '">';
+        }
+        return '<div class="field"><label>' + esc(p.name) +
+               (p.required ? ' <span style="color:var(--err)">*</span>' : '') +
+               (p.desc ? ' · ' + esc(p.desc) : '') + '</label>' + input + '</div>';
+      }).join("");
+
+      return '<div class="card' + (t.allowed ? "" : " locked") + '" data-i="' + i + '">' +
+        '<div class="card-head">' +
+          '<div><h3>' + esc(t.name) + ' ' + roleBadge(t.min_role) + '</h3>' +
+          (t.desc ? '<p class="desc">' + esc(t.desc) + '</p>' : '') +
+          '<div class="slug">/api/tool/' + esc(t.slug) + '</div></div>' +
+          '<span class="badge">' + esc(t.action_label) + '</span>' +
+        '</div>' +
+        '<div class="card-body">' +
+          (t.allowed ? params +
+            '<div class="row-btns">' +
+              '<button class="btn-run" data-run="' + i + '">运行</button>' +
+              '<button class="btn-ghost" data-copy="' + i + '">复制链接</button>' +
+            '</div>' +
+            '<div class="result" id="r_' + i + '"></div>'
+          : '<p class="desc" style="color:var(--err)">当前 Key 权限不足，无法运行此工具。</p>') +
+        '</div></div>';
+    }).join("");
+
+    Array.prototype.forEach.call($("toolList").children, function(card){
+      var idx = parseInt(card.getAttribute("data-i"), 10);
+      var head = card.querySelector(".card-head");
+      head.onclick = function(){ card.classList.toggle("open"); };
+      var runBtn = card.querySelector("[data-run]");
+      if(runBtn){
+        runBtn.onclick = function(e){ e.stopPropagation(); run(idx, card); };
+      }
+      var copyBtn = card.querySelector("[data-copy]");
+      if(copyBtn){
+        copyBtn.onclick = function(e){ e.stopPropagation(); copyLink(idx); };
+      }
+    });
+  }
+
+  // ---------------- 运行
+
+  function collectParams(i){
+    var t = state.tools[i];
+    var out = {};
+    (t.params || []).forEach(function(p, j){
+      var el = document.getElementById("p_" + i + "_" + j);
+      if(el) out[p.name] = el.value;
+    });
+    return out;
+  }
+
+  function run(i, card){
+    var t = state.tools[i];
+    var box = document.getElementById("r_" + i);
+    var btn = card.querySelector("[data-run]");
+    var params = collectParams(i);
+
+    btn.disabled = true; btn.textContent = "运行中…";
+    box.className = "result show";
+    box.textContent = "请求中…";
+
+    var qs = Object.keys(params).map(function(k){
+      return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
+    }).join("&");
+    var url = "/api/tool/" + encodeURIComponent(t.slug);
+    var opts = { method: t.method || "GET" };
+    if((t.method || "GET") === "POST"){
+      opts.headers = { "Content-Type": "application/x-www-form-urlencoded" };
+      opts.body = qs;
+    } else if(qs){
+      url += "?" + qs;
+    }
+
+    var t0 = performance.now();
+    api(url, opts).then(function(res){
+      var ms = Math.round(performance.now() - t0);
+      var d = res.data || {};
+      var ok = res.status === 200 && d.ok;
+      box.className = "result show " + (ok ? "ok" : "bad");
+      var text = ok
+        ? (typeof d.result === "string" ? d.result : JSON.stringify(d.result, null, 2))
+        : (d.message || d.error || ("请求失败，服务器未返回原因（HTTP " + res.status + "）"));
+      box.innerHTML = '<div>' + esc(text || "(空)") + '</div>' +
+        '<div class="meta">HTTP ' + res.status + ' · ' + ms + ' ms · ' +
+        new Date().toLocaleTimeString() + '</div>';
+    }).catch(function(){
+      box.className = "result show bad";
+      box.textContent = "请求失败，服务器可能已停止。";
+    }).then(function(){
+      btn.disabled = false; btn.textContent = "运行";
+    });
+  }
+
+  function copyLink(i){
+    var t = state.tools[i];
+    var url = location.origin + "/api/tool/" + encodeURIComponent(t.slug) +
+              "?key=" + encodeURIComponent(state.key);
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(function(){
+        toast("链接已复制，可粘到快捷指令里");
+      }).catch(function(){ prompt("复制此链接：", url); });
+    } else {
+      prompt("复制此链接：", url);
+    }
+  }
+
+  // ---------------- 启动
+
+  $("loginBtn").onclick = function(){
+    var k = $("keyInput").value.trim();
+    if(!k){ $("loginErr").textContent = "请先填入 API Key。"; return; }
+    login(k);
+  };
+  $("keyInput").onkeydown = function(e){
+    if(e.key === "Enter") $("loginBtn").click();
+  };
+
+  var saved = storeGet(KEY_STORE);
+  if(saved){ $("keyInput").value = saved; login(saved); }
+})();
+</script>
+</body>
+</html>
