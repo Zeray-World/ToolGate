@@ -140,6 +140,36 @@ def strip_quotes(parts: list[str]) -> list[str]:
     return out
 
 
+def split_program(target: str) -> tuple[str, list[str]]:
+    """
+    把「程序路径 + 参数」拆成 (程序, [参数...])。
+
+    比单纯 shlex 多做两件事：
+    1. 整串本身就是一个存在的文件时，原样当路径（用户没加引号但路径含空格）。
+    2. 第一个 token 不存在而「前两个 token 拼起来」存在时，按后者拆
+       （应对 `C:\\my tools\\a.exe` 这种忘了加引号的写法）。
+    """
+    raw = (target or "").strip()
+    if not raw:
+        return "", []
+
+    if os.path.exists(raw):
+        return raw, []
+
+    parts = strip_quotes(to_args(raw))
+    if not parts:
+        return "", []
+    if len(parts) == 1:
+        return parts[0], []
+
+    if not os.path.exists(parts[0]):
+        merged = parts[0] + " " + parts[1]
+        if os.path.exists(merged):
+            return merged, parts[2:]
+
+    return parts[0], parts[1:]
+
+
 def _run_process(args: list[str], timeout: int) -> tuple[bool, str, str]:
     """执行子进程，返回 (成功, 标准输出, 错误)。不经过 shell。"""
     try:
@@ -211,20 +241,23 @@ def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
         target = render(tool.get("body", ""), ctx).strip()
         if not target:
             return False, "", "未配置要启动的程序"
+        prog, extra = split_program(target)
+        if not prog:
+            return False, "", "未配置要启动的程序"
         try:
-            # 拆分“程序 + 参数”，不用 shell
-            parts = strip_quotes(to_args(target))
             flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
             subprocess.Popen(
-                parts,
+                [prog] + extra,
                 shell=False,
                 creationflags=flags,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            return True, f"已在服务器上启动：{target}", ""
+            # 允许用户自定义"启动成功"时回给调用方的话；没填就用默认文案
+            reply = render(tool.get("reply", "") or "", ctx).strip()
+            return True, reply or f"已在服务器上启动：{prog}", ""
         except FileNotFoundError:
-            return False, "", f"找不到程序：{target}"
+            return False, "", f"找不到程序：{prog}"
         except Exception as e:  # noqa: BLE001
             return False, "", f"启动失败：{e}"
 
@@ -232,7 +265,13 @@ def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
         target = render(tool.get("body", ""), ctx).strip()
         if not target:
             return False, "", "未配置脚本路径"
-        script_path = target
+
+        # 支持"路径 + 参数"，这样程序能收到调用方传来的值
+        prog, extra = split_program(target)
+        if not prog:
+            return False, "", "未配置脚本路径"
+
+        script_path = prog
         if not os.path.isabs(script_path):
             script_path = os.path.join(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__))), script_path)
@@ -241,14 +280,14 @@ def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
 
         ext = os.path.splitext(script_path)[1].lower()
         if ext == ".py":
-            args = [sys.executable, script_path]
+            args = [sys.executable, script_path] + extra
         elif ext == ".ps1":
             args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                    "-File", script_path]
+                    "-File", script_path] + extra
         elif ext in (".bat", ".cmd"):
-            args = ["cmd", "/c", script_path]
+            args = ["cmd", "/c", script_path] + extra
         else:
-            args = [script_path]
+            args = [script_path] + extra
 
         ok, out, err = _run_process(args, timeout)
         return ok, out or ("脚本执行完成（无输出）" if ok else ""), err

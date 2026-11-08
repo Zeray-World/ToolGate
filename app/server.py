@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 server.py —— HTTP 服务（全部用 Python 标准库，零第三方依赖）
 
@@ -301,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/health":
             self.send_json(200, {
-                "ok": True, "service": "本地工具API", "time": now_str(),
+                "ok": True, "service": "API接口封装", "time": now_str(),
                 "version": "1.0",
             })
             return
@@ -474,7 +474,7 @@ class Handler(BaseHTTPRequestHandler):
         html = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>本地工具 API</title>
+<title>API接口封装</title>
 <style>
  body{{font-family:system-ui,"Microsoft YaHei",sans-serif;background:#0f1419;color:#e6edf3;
       margin:0;padding:32px;line-height:1.7}}
@@ -490,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
  .big{{font-size:18px;font-weight:600;color:#58a6ff}}
  a{{color:#58a6ff}}
 </style></head><body><div class="card">
-<h1>本地工具 API</h1>
+<h1>API接口封装</h1>
 <div class="sub">服务正在运行 · {now_str()}</div>
 <p>本机访问：<span class="big">{lan}</span></p>
 <p>手机/其他电脑：浏览器打开 <a href="/dashboard">{lan}/dashboard</a>，输入 API Key 即可点按钮调用。</p>

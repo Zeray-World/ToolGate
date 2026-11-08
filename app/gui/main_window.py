@@ -16,7 +16,7 @@ from .page_stats import StatsPage
 from .page_status import StatusPage
 from .page_tools import ToolsPage
 
-APP_TITLE = "本地工具 API · 局域网接口服务"
+APP_TITLE = "API接口封装 - 局域网接口服务"
 
 
 class MainWindow(tk.Tk):
@@ -73,8 +73,8 @@ class MainWindow(tk.Tk):
         self.sidebar.pack_propagate(False)
 
         brand = tk.Frame(self.sidebar, bg=c["card"])
-        brand.pack(fill="x", padx=14, pady=(16, 12))
-        tk.Label(brand, text="本地工具 API", bg=c["card"], fg=c["fg"],
+        brand.pack(fill="x", padx=12, pady=(16, 12))
+        tk.Label(brand, text="API接口封装", bg=c["card"], fg=c["fg"],
                  font=th.pick_font(self, 11, True)).pack(anchor="w")
         tk.Label(brand, text="局域网接口服务", bg=c["card"], fg=c["dim"],
                  font=th.pick_font(self, 8)).pack(anchor="w")

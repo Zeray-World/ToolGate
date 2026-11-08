@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """page_settings.py —— 设置：端口、访问范围、安全开关、防火墙、日志保留、预留公网。"""
 
 from __future__ import annotations
@@ -90,9 +90,13 @@ class SettingsPage(tk.Frame):
                         "关闭后不写库，也就看不到谁调用了什么。")
         self._row_keep(s4)
 
+        # ---- 给 Agent 的调用教程 ----
+        s6 = self._section(wrap, "给 AI Agent 的调用教程")
+        self._build_agent_block(s6)
+
         # ---- 预留 ----
-        s6 = self._section(wrap, "预留功能：公网访问")
-        tip = tk.Frame(s6, bg=c["card2"])
+        s7 = self._section(wrap, "预留功能：公网访问")
+        tip = tk.Frame(s7, bg=c["card2"])
         tip.pack(fill="x", padx=18, pady=(0, 12))
         tk.Label(tip, text="⚠ 已预留接口，但本项目不实现",
                  bg=c["card2"], fg=c["warn"],
@@ -102,7 +106,7 @@ class SettingsPage(tk.Frame):
                  font=(th.FONT_UI, 10), justify="left",
                  wraplength=780).pack(anchor="w", padx=12, pady=(0, 10))
 
-        row = tk.Frame(s6, bg=c["card"])
+        row = tk.Frame(s7, bg=c["card"])
         row.pack(fill="x", padx=18, pady=(0, 14))
         self.v_public = tk.BooleanVar(value=False)
         cb = ttk.Checkbutton(row, text="启用公网访问（当前版本未实现，勾选无效）",
@@ -128,6 +132,141 @@ class SettingsPage(tk.Frame):
         self.lbl_save = tk.Label(foot, text="", bg=c["bg"], fg=c["ok"],
                                  font=(th.FONT_UI, 10))
         self.lbl_save.pack(side="left", padx=(12, 0))
+
+    # ------------------------------------------------ 给 Agent 的教程
+
+    def _build_agent_block(self, parent) -> None:
+        """
+        一键复制给 AI Agent 的调用教程。
+
+        为什么不只放一个按钮：用户复制前得能看见里面到底写了什么，
+        尤其要能自己判断"这段带了我的 Key，能不能转发出去"。
+        """
+        c = self.theme.c
+
+        tk.Label(parent,
+                 text="把这整段复制给 AI Agent（ChatGPT / Claude / Cursor 等），"
+                      "它就知道怎么调用你的接口、缺信息时该问你要什么、不该乱猜地址。",
+                 bg=c["card"], fg=c["dim"], font=(th.FONT_UI, 10),
+                 justify="left", wraplength=760).pack(anchor="w", pady=(0, 8))
+
+        opt = tk.Frame(parent, bg=c["card"])
+        opt.pack(fill="x", pady=(0, 6))
+
+        self.v_agent_key = tk.BooleanVar(value=True)
+        ttk.Checkbutton(opt, text="包含我的 API Key（agent 拿到即可直接执行）",
+                        variable=self.v_agent_key,
+                        command=self._refresh_agent_preview,
+                        style="Card.TCheckbutton").pack(side="left")
+
+        tk.Label(opt, text="　转发给他人前请取消勾选",
+                 bg=c["card"], fg=c["warn"],
+                 font=(th.FONT_UI, 9)).pack(side="left")
+
+        btns = tk.Frame(parent, bg=c["card"])
+        btns.pack(fill="x", pady=(0, 8))
+
+        ttk.Button(btns, text="复制教程给 Agent", style="Accent.TButton",
+                   command=self._copy_agent_guide).pack(side="left")
+        ttk.Button(btns, text="刷新预览", style="Ghost.TButton",
+                   command=self._refresh_agent_preview).pack(side="left", padx=(8, 0))
+        ttk.Button(btns, text="另存为 .md", style="Ghost.TButton",
+                   command=self._save_agent_md).pack(side="left", padx=(8, 0))
+
+        self.lbl_agent = tk.Label(btns, text="", bg=c["card"], fg=c["ok"],
+                                  font=(th.FONT_UI, 10))
+        self.lbl_agent.pack(side="left", padx=(12, 0))
+
+        # 预览区
+        box = tk.Frame(parent, bg=c["card2"], highlightthickness=1,
+                       highlightbackground=c["line"])
+        box.pack(fill="x")
+
+        self.agent_text = tk.Text(
+            box, height=14, bg=c["card2"], fg=c["fg"],
+            font=(th.FONT_MONO, 9), wrap="word", padx=8, pady=6,
+            relief="flat", bd=0, highlightthickness=0)
+        vsb = ttk.Scrollbar(box, orient="vertical", command=self.agent_text.yview)
+        self.agent_text.configure(yscrollcommand=vsb.set)
+        vsb.pack(side="right", fill="y")
+        self.agent_text.pack(side="left", fill="both", expand=True)
+        self.agent_text.config(state="disabled")
+
+        tk.Label(parent, text="上面就是将会被复制的全部内容，可直接用鼠标选中局部复制。",
+                 bg=c["card"], fg=c["dim"], font=(th.FONT_UI, 9),
+                 anchor="w").pack(fill="x", pady=(4, 0))
+
+    def _agent_base_url(self) -> str:
+        """优先用真正在监听的端口，没启动时用设置里的端口。"""
+        from .. import netinfo
+        mgr = self.app.manager
+        port = mgr.port if mgr.running else int(self.store.get_setting("port", 8000))
+        return f"http://{netinfo.primary_ip()}:{port}"
+
+    def _agent_api_key(self) -> str:
+        if not self.v_agent_key.get():
+            return ""
+        keys = self.store.list_keys()
+        admin = next((k for k in keys if k["role"] == "admin" and k["enabled"]), None)
+        target = admin or (keys[0] if keys else None)
+        return target["value"] if target else ""
+
+    def _build_agent_text(self) -> str:
+        from ..agent_doc import build_guide
+        # 不再把工具清单写进教程：让 agent 自己调 /api/tools 去查，
+        # 否则工具一改教程就过期，而且越写越长。
+        return build_guide(
+            base_url=self._agent_base_url(),
+            api_key=self._agent_api_key(),
+            include_key=bool(self.v_agent_key.get()),
+        )
+
+    def _refresh_agent_preview(self) -> None:
+        try:
+            text = self._build_agent_text()
+        except Exception as e:  # noqa: BLE001
+            text = f"（生成教程失败：{e}）"
+        t = self.agent_text
+        t.config(state="normal")
+        t.delete("1.0", "end")
+        t.insert("1.0", text)
+        t.config(state="disabled")
+
+    def _copy_agent_guide(self) -> None:
+        try:
+            text = self._build_agent_text()
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror("生成失败", str(e), parent=self)
+            return
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update()
+        n = len(text)
+        self.lbl_agent.configure(
+            text=f"✓ 已复制 {n} 字符，直接粘贴给 agent 即可", fg=self.theme["ok"])
+        self.after(4000, lambda: self.lbl_agent.configure(text=""))
+
+    def _save_agent_md(self) -> None:
+        from tkinter import filedialog
+        try:
+            text = self._build_agent_text()
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror("生成失败", str(e), parent=self)
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self, title="保存教程", defaultextension=".md",
+            initialfile="给Agent的调用教程.md",
+            filetypes=[("Markdown", "*.md"), ("所有文件", "*.*")])
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror("保存失败", str(e), parent=self)
+            return
+        self.lbl_agent.configure(text="✓ 已保存", fg=self.theme["ok"])
+        self.after(4000, lambda: self.lbl_agent.configure(text=""))
 
     def _section(self, parent, title: str) -> tk.Frame:
         c = self.theme.c
@@ -363,3 +502,5 @@ class SettingsPage(tk.Frame):
 
     def on_show(self) -> None:
         self.reload()
+        # 端口可能刚改过，进来时重新生成一次教程预览
+        self.after(50, self._refresh_agent_preview)

@@ -115,6 +115,7 @@ class Store:
                     method       TEXT NOT NULL DEFAULT 'GET',
                     action       TEXT NOT NULL DEFAULT 'text',
                     body         TEXT NOT NULL DEFAULT '',
+                    reply        TEXT NOT NULL DEFAULT '',
                     params       TEXT NOT NULL DEFAULT '[]',
                     min_role     TEXT NOT NULL DEFAULT 'guest',
                     enabled      INTEGER NOT NULL DEFAULT 1,
@@ -160,6 +161,25 @@ class Store:
                 );
                 """
             )
+            self._migrate(conn)
+
+    def _migrate(self, conn: sqlite3.Connection) -> None:
+        """
+        老版本数据库缺列时补上。
+
+        CREATE TABLE IF NOT EXISTS 只在表不存在时生效，已经建好的库不会
+        自动加列，所以每次启动都要检查一遍。
+        """
+        try:
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(tools)")}
+        except Exception:
+            return
+        if "reply" not in cols:
+            try:
+                conn.execute(
+                    "ALTER TABLE tools ADD COLUMN reply TEXT NOT NULL DEFAULT ''")
+            except Exception:
+                pass
 
     # -------------------------------------------------- 设置
 
@@ -234,11 +254,12 @@ class Store:
             if exists:
                 conn.execute(
                     """UPDATE tools SET name=?, slug=?, method=?, action=?, body=?,
-                       params=?, min_role=?, enabled=?, description=?, group_name=?,
-                       updated_at=? WHERE id=?""",
+                       reply=?, params=?, min_role=?, enabled=?, description=?,
+                       group_name=?, updated_at=? WHERE id=?""",
                     (
                         tool["name"], tool["slug"], tool.get("method", "GET"),
                         tool.get("action", "text"), tool.get("body", ""),
+                        tool.get("reply", ""),
                         params, tool.get("min_role", "guest"),
                         1 if tool.get("enabled", True) else 0,
                         tool.get("description", ""), tool.get("group_name", "默认"),
@@ -247,12 +268,13 @@ class Store:
                 )
             else:
                 conn.execute(
-                    """INSERT INTO tools(id,name,slug,method,action,body,params,min_role,
-                       enabled,description,group_name,created_at,updated_at)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    """INSERT INTO tools(id,name,slug,method,action,body,reply,params,
+                       min_role,enabled,description,group_name,created_at,updated_at)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         tid, tool["name"], tool["slug"], tool.get("method", "GET"),
                         tool.get("action", "text"), tool.get("body", ""),
+                        tool.get("reply", ""),
                         params, tool.get("min_role", "guest"),
                         1 if tool.get("enabled", True) else 0,
                         tool.get("description", ""), tool.get("group_name", "默认"),
