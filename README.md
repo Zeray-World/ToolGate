@@ -239,4 +239,4 @@ ToolGate/
 
 ## 许可
 
-未指定。使用前请自行确认符合你的场景。
+MIT License，全文见仓库根目录 `LICENSE`。
