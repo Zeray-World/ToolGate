@@ -266,8 +266,11 @@
       var params = (t.params || []).map(function(p, j){
         var id = "p_" + i + "_" + j;
         var input;
-        if(p.type === "select" && (p.options || []).length){
-          input = '<select id="' + id + '">' + p.options.map(function(o){
+        var opts = Array.isArray(p.options) ? p.options :
+                   (typeof p.options === "string" && p.options ?
+                    p.options.split(",").map(function(s){ return s.trim(); }).filter(Boolean) : []);
+        if(p.type === "select" && opts.length){
+          input = '<select id="' + id + '">' + opts.map(function(o){
             return '<option' + (o === p.default ? " selected" : "") + '>' + esc(o) + '</option>';
           }).join("") + '</select>';
         } else if(p.type === "bool"){

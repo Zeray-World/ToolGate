@@ -69,7 +69,19 @@ def render(template: str, ctx: dict) -> str:
 
 def render_json(template: str, ctx: dict) -> dict:
     """渲染后解析成 JSON；失败则抛 TemplateError 并带上原文方便排查。"""
-    text = render(template, ctx)
+    def _sub(m: re.Match) -> str:
+        key = m.group(1)
+        if key not in ctx:
+            return m.group(0)
+        val = ctx[key]
+        if val is None:
+            return ""
+        if isinstance(val, str):
+            # JSON 字符串内部必须转义引号、反斜杠和换行，否则含这些字符的参数会炸掉模板
+            return json.dumps(val, ensure_ascii=False)[1:-1]
+        return str(val)
+
+    text = _PLACEHOLDER.sub(_sub, template or "")
     try:
         return json.loads(text)
     except json.JSONDecodeError as e:
@@ -206,6 +218,34 @@ def _run_process(args: list[str], timeout: int) -> tuple[bool, str, str]:
         return False, "", f"执行失败：{e}"
 
 
+def _run_process_cmd(cmdline: str, timeout: int) -> tuple[bool, str, str]:
+    """执行一条完整的 cmd 命令行字符串（Windows CreateProcess 原样接收，不再自动加反斜杠）。"""
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        proc = subprocess.run(
+            "cmd /c \"" + cmdline + "\"",
+            capture_output=True, timeout=timeout, creationflags=flags,
+            stdin=subprocess.DEVNULL,
+        )
+
+        def _dec(b: bytes) -> str:
+            if not b:
+                return ""
+            try:
+                return b.decode("utf-8")
+            except UnicodeDecodeError:
+                return b.decode("gbk", errors="replace")
+
+        out, err = _dec(proc.stdout or b""), _dec(proc.stderr or b"")
+        if proc.returncode == 0:
+            return True, out.strip(), ""
+        return False, out.strip(), (err.strip() or f"退出码 {proc.returncode}")
+    except subprocess.TimeoutExpired:
+        return False, "", f"执行超时（超过 {timeout} 秒），已终止。"
+    except Exception as e:  # noqa: BLE001
+        return False, "", f"执行失败：{e}"
+
+
 def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
     """
     执行工具动作。
@@ -229,6 +269,8 @@ def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
         url = render(tool.get("body", ""), ctx).strip()
         if not url.lower().startswith(("http://", "https://")):
             return False, "", f"转发地址不合法：{url}"
+        # 参数里带中文、空格等字符时必须编码，保留 URL 结构与已写好的 %XX 不被二次编码
+        url = urllib.parse.quote(url, safe=":/?#[]@!$&'()*+,;=%")
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "LocalToolAPI/1.0"})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -285,7 +327,14 @@ def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
             args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
                     "-File", script_path] + extra
         elif ext in (".bat", ".cmd"):
-            args = ["cmd", "/c", script_path] + extra
+            # cmd /c 会剥掉最外层一对引号导致带空格的路径被截断；
+            # 直接把整串命令（首尾各加一层保护引号）交给 CreateProcess，不经过参数列表二次转义。
+            def _q(s: str) -> str:
+                s = s.strip()
+                return s if (len(s) >= 2 and s[0] == '"' and s[-1] == '"') else f'"{s}"'
+            line = " ".join([_q(script_path)] + [_q(x) for x in extra])
+            ok, out, err = _run_process_cmd(line, timeout)
+            return ok, out or ("脚本执行完成（无输出）" if ok else ""), err
         else:
             args = [script_path] + extra
 

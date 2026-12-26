@@ -716,7 +716,9 @@ class ToolsPage(tk.Frame):
             # 把 body 拆回「程序 + 参数」，让面板显示得干净
             prog, extra = engine.split_program(t.get("body", "") or "")
             self.v_prog.set(prog if " " not in prog else f'"{prog}"')
-            self.v_args.set(" ".join(extra))
+            # 含空格的参数重新拼回命令行时必须保留引号，否则保存后一个参数会被拆成多个
+            import subprocess
+            self.v_args.set(subprocess.list2cmdline(extra))
             self.v_reply.set(t.get("reply", "") or "")
             self.v_wait.set(action == "script")
         else:
@@ -1063,7 +1065,12 @@ class ToolsPage(tk.Frame):
             "是 = 完全替换（推荐换电脑时用）\n"
             "否 = 追加合并（同名会覆盖）", parent=self)
 
-        n_tool, n_key = self.store.import_config(data, replace=replace)
+        try:
+            n_tool, n_key = self.store.import_config(data, replace=replace)
+        except Exception as e:
+            messagebox.showerror("导入失败", f"配置文件格式不正确：\n{e}", parent=self)
+            self.refresh()
+            return
         self.cur_id = None
         self.refresh()
         self._new()

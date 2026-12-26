@@ -420,6 +420,18 @@ class Store:
             out.append(d)
         return out
 
+    def get_log(self, log_id: int) -> dict | None:
+        """按 id 取一条日志（页面不要直接碰 _lock/_conn 私有接口）。"""
+        if not log_id:
+            return None
+        with self._lock, self._conn() as conn:
+            row = conn.execute("SELECT * FROM logs WHERE id=?", (log_id,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["ok"] = bool(d["ok"])
+        return d
+
     def count_logs(self) -> int:
         with self._lock, self._conn() as conn:
             return conn.execute("SELECT COUNT(*) c FROM logs").fetchone()["c"]
@@ -502,35 +514,39 @@ class Store:
         for field in ("tools", "keys"):
             if field in data and not isinstance(data[field], list):
                 raise ValueError(f"配置文件格式不对：{field} 应该是数组。")
+        # 先校验/准备导入项，全部可解析后再清空旧数据，避免坏文件把原数据清空后还静默丢项
+        tools_in = data.get("tools", []) or []
+        keys_in = data.get("keys", []) or []
+        for t in tools_in:
+            if not isinstance(t, dict) or not t.get("name") or not t.get("slug"):
+                raise ValueError("配置文件里有缺少 name 或 slug 的工具。")
+        for k in keys_in:
+            if not isinstance(k, dict) or not k.get("name"):
+                raise ValueError("配置文件里有缺少 name 的密钥。")
+
         if replace:
             with self._lock, self._conn() as conn:
                 conn.execute("DELETE FROM tools")
                 conn.execute("DELETE FROM keys")
         n_tool = n_key = 0
         existing_tools = {t["slug"]: t["id"] for t in self.list_tools()}
-        for t in data.get("tools", []):
+        for t in tools_in:
             t = dict(t)
             t.pop("created_at", None)
             t.pop("updated_at", None)
             # 合并模式：同 slug 但 id 不同时复用已有 id，否则 UNIQUE 冲突被吞掉
             if t.get("slug") in existing_tools:
                 t["id"] = existing_tools[t["slug"]]
-            try:
-                self.save_tool(t)
-                n_tool += 1
-            except Exception:
-                pass
+            self.save_tool(t)
+            n_tool += 1
         existing_keys = {k["value"]: k["id"] for k in self.list_keys()}
-        for k in data.get("keys", []):
+        for k in keys_in:
             k = dict(k)
             k.pop("last_used_at", None)
             if k.get("value") in existing_keys:
                 k["id"] = existing_keys[k["value"]]
-            try:
-                self.save_key(k)
-                n_key += 1
-            except Exception:
-                pass
+            self.save_key(k)
+            n_key += 1
         for key, val in (data.get("settings") or {}).items():
             if key in DEFAULT_SETTINGS:
                 self.set_setting(key, val)

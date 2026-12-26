@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 server.py —— HTTP 服务（全部用 Python 标准库，零第三方依赖）
 
@@ -23,6 +23,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from html import escape as html_escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -196,6 +197,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):  # noqa: N802
         # HEAD 与 GET 同样的头部，但不发 body（监控/探活工具常用）
+        # 注意：HEAD 绝不能真的执行工具，否则探活/爬虫的自动重试
+        # 会把「开程序、跑脚本、执行命令」这类动作重复触发一遍。
+        self._head_only = True
         self._handle("GET")
 
     def do_GET(self):  # noqa: N802
@@ -368,6 +372,7 @@ class Handler(BaseHTTPRequestHandler):
                     "method": t["method"], "action": t["action"],
                     "action_label": ACTION_LABEL.get(t["action"], t["action"]),
                     "group": t["group_name"], "desc": t["description"],
+                    "description": t["description"],
                     "min_role": t["min_role"],
                     "allowed": ok,
                     "params": t["params"],
@@ -420,6 +425,19 @@ class Handler(BaseHTTPRequestHandler):
         body_params = self._read_body_params()
         merged = {**body_params, **flat_query}
 
+        # HEAD 只做「鉴权 + 权限 + 方法」校验，不执行动作：
+        # 监控/探活工具会自动重试 HEAD，执行一次就等于真的跑了一遍工具。
+        if getattr(self, "_head_only", False):
+            self.send_json(200, {
+                "ok": True, "tool": tool["name"], "slug": slug,
+                "head_only": True,
+                "message": "HEAD 请求只返回头部，未实际执行工具。",
+                "time": now_str(),
+            })
+            self._write_log(ip, method, path, slug, "", 200, True, "",
+                            "HEAD 探活：未执行", t0, key_name)
+            return
+
         try:
             final_params, err = engine.validate_params(tool, merged)
         except ValueError as e:
@@ -465,9 +483,11 @@ class Handler(BaseHTTPRequestHandler):
         lan = f"http://{ip}:{port}"
         tools = self.store.list_tools(only_enabled=True)
         rows = "".join(
-            f"<tr><td><code>/api/tool/{t['slug']}</code></td><td>{t['name']}</td>"
-            f"<td>{t['method']}</td><td>{t['min_role']}</td>"
-            f"<td>{t['description'] or '—'}</td></tr>"
+            f"<tr><td><code>/api/tool/{html_escape(str(t['slug']))}</code></td>"
+            f"<td>{html_escape(str(t['name']))}</td>"
+            f"<td>{html_escape(str(t['method']))}</td>"
+            f"<td>{html_escape(str(t['min_role']))}</td>"
+            f"<td>{html_escape(str(t['description'] or '—'))}</td></tr>"
             for t in tools
         ) or "<tr><td colspan=5>还没有工具，请在桌面程序里添加</td></tr>"
 
