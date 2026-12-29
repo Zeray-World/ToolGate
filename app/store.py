@@ -13,6 +13,7 @@ store.py —— 数据层（SQLite）
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -93,6 +94,7 @@ class Store:
         self.db_path = db_path
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
         self._lock = threading.RLock()
+        self._local = threading.local()
         self._init_schema()
 
     # -------------------------------------------------- 底层
@@ -103,6 +105,16 @@ class Store:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         return conn
+
+    @contextlib.contextmanager
+    def _session(self):
+        """普通调用开独立连接并自动提交；事务导入期间复用当前线程的同一连接。"""
+        tx_conn = getattr(self._local, "conn", None)
+        if tx_conn is not None:
+            yield tx_conn
+            return
+        with self._lock, self._conn() as conn:
+            yield conn
 
     def _init_schema(self) -> None:
         with self._lock, self._conn() as conn:
@@ -194,7 +206,7 @@ class Store:
             return row["v"]
 
     def set_setting(self, key: str, value: Any) -> None:
-        with self._lock, self._conn() as conn:
+        with self._session() as conn:
             conn.execute(
                 "INSERT INTO settings(k,v) VALUES(?,?) "
                 "ON CONFLICT(k) DO UPDATE SET v=excluded.v",
@@ -218,7 +230,7 @@ class Store:
         if only_enabled:
             sql += " WHERE enabled=1"
         sql += " ORDER BY group_name, name"
-        with self._lock, self._conn() as conn:
+        with self._session() as conn:
             rows = conn.execute(sql).fetchall()
         return [self._tool_row(r) for r in rows]
 
@@ -249,7 +261,7 @@ class Store:
         tid = tool.get("id") or uuid.uuid4().hex[:12]
         ts = now_str()
         params = json.dumps(tool.get("params") or [], ensure_ascii=False)
-        with self._lock, self._conn() as conn:
+        with self._session() as conn:
             exists = conn.execute("SELECT 1 FROM tools WHERE id=?", (tid,)).fetchone()
             if exists:
                 conn.execute(
@@ -301,7 +313,7 @@ class Store:
         return "tk_" + uuid.uuid4().hex + uuid.uuid4().hex[:8]
 
     def list_keys(self) -> list[dict]:
-        with self._lock, self._conn() as conn:
+        with self._session() as conn:
             rows = conn.execute("SELECT * FROM keys ORDER BY created_at").fetchall()
         out = []
         for r in rows:
@@ -323,7 +335,7 @@ class Store:
 
     def save_key(self, key: dict) -> str:
         kid = key.get("id") or uuid.uuid4().hex[:12]
-        with self._lock, self._conn() as conn:
+        with self._session() as conn:
             exists = conn.execute("SELECT 1 FROM keys WHERE id=?", (kid,)).fetchone()
             if exists:
                 conn.execute(
@@ -514,7 +526,7 @@ class Store:
         for field in ("tools", "keys"):
             if field in data and not isinstance(data[field], list):
                 raise ValueError(f"配置文件格式不对：{field} 应该是数组。")
-        # 先校验/准备导入项，全部可解析后再清空旧数据，避免坏文件把原数据清空后还静默丢项
+        # 先校验/准备导入项（含 settings 类型与 .items() 可调用性），全部通过后才动数据库
         tools_in = data.get("tools", []) or []
         keys_in = data.get("keys", []) or []
         for t in tools_in:
@@ -523,34 +535,47 @@ class Store:
         for k in keys_in:
             if not isinstance(k, dict) or not k.get("name"):
                 raise ValueError("配置文件里有缺少 name 的密钥。")
+        settings_items = list((data.get("settings") or {}).items())
 
-        if replace:
-            with self._lock, self._conn() as conn:
-                conn.execute("DELETE FROM tools")
-                conn.execute("DELETE FROM keys")
-        n_tool = n_key = 0
-        existing_tools = {t["slug"]: t["id"] for t in self.list_tools()}
-        for t in tools_in:
-            t = dict(t)
-            t.pop("created_at", None)
-            t.pop("updated_at", None)
-            # 合并模式：同 slug 但 id 不同时复用已有 id，否则 UNIQUE 冲突被吞掉
-            if t.get("slug") in existing_tools:
-                t["id"] = existing_tools[t["slug"]]
-            self.save_tool(t)
-            n_tool += 1
-        existing_keys = {k["value"]: k["id"] for k in self.list_keys()}
-        for k in keys_in:
-            k = dict(k)
-            k.pop("last_used_at", None)
-            if k.get("value") in existing_keys:
-                k["id"] = existing_keys[k["value"]]
-            self.save_key(k)
-            n_key += 1
-        for key, val in (data.get("settings") or {}).items():
-            if key in DEFAULT_SETTINGS:
-                self.set_setting(key, val)
-        return n_tool, n_key
+        # 单连接单事务执行：删除、写入、设置任何一步失败都整体回滚，绝不丢旧数据或留半份导入
+        with self._lock:
+            conn = self._conn()
+            self._local.conn = conn
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                if replace:
+                    conn.execute("DELETE FROM tools")
+                    conn.execute("DELETE FROM keys")
+                n_tool = n_key = 0
+                existing_tools = {t["slug"]: t["id"] for t in self.list_tools()}
+                for t in tools_in:
+                    t = dict(t)
+                    t.pop("created_at", None)
+                    t.pop("updated_at", None)
+                    # 合并模式：同 slug 但 id 不同时复用已有 id，否则 UNIQUE 冲突被吞掉
+                    if t.get("slug") in existing_tools:
+                        t["id"] = existing_tools[t["slug"]]
+                    self.save_tool(t)
+                    n_tool += 1
+                existing_keys = {k["value"]: k["id"] for k in self.list_keys()}
+                for k in keys_in:
+                    k = dict(k)
+                    k.pop("last_used_at", None)
+                    if k.get("value") in existing_keys:
+                        k["id"] = existing_keys[k["value"]]
+                    self.save_key(k)
+                    n_key += 1
+                for key, val in settings_items:
+                    if key in DEFAULT_SETTINGS:
+                        self.set_setting(key, val)
+                conn.commit()
+                return n_tool, n_key
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                self._local.conn = None
+                conn.close()
 
 
 # ---------------------------------------------------------------- 初始化
