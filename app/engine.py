@@ -266,12 +266,16 @@ def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
             return False, "", str(e)
 
     if action == "http":
-        # 对参数值做 URL 编码，避免 &、=、# 等字符被当成 URL 分隔符；
-        # 但保留 : 和 /，确保传入完整 URL（如 https://...）时协议与斜杠不被编码
-        url_ctx = {
-            k: urllib.parse.quote(str(v), safe=":/") if v is not None else ""
-            for k, v in ctx.items()
-        }
+        # 参数值做 URL 编码：普通值保留 : 和 /、编码 & = ? # 避免拆外层参数；
+        # 若参数值本身是完整 URL（http/https 开头），则同时保留 ? & = 使其自带查询串完整可用
+        def _encode_param(v):
+            if v is None:
+                return ""
+            s = str(v)
+            safe = ":/?&=" if s.lower().startswith(("http://", "https://")) else ":/"
+            return urllib.parse.quote(s, safe=safe)
+
+        url_ctx = {k: _encode_param(v) for k, v in ctx.items()}
         url = render(tool.get("body", ""), url_ctx).strip()
         if not url.lower().startswith(("http://", "https://")):
             return False, "", f"转发地址不合法：{url}"
