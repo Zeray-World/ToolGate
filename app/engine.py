@@ -266,9 +266,10 @@ def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
             return False, "", str(e)
 
     if action == "http":
-        # 先对参数值做 URL 编码，避免 &、=、# 等字符被当成 URL 分隔符
+        # 对参数值做 URL 编码，避免 &、=、# 等字符被当成 URL 分隔符；
+        # 但保留 : 和 /，确保传入完整 URL（如 https://...）时协议与斜杠不被编码
         url_ctx = {
-            k: urllib.parse.quote(str(v), safe="") if v is not None else ""
+            k: urllib.parse.quote(str(v), safe=":/") if v is not None else ""
             for k, v in ctx.items()
         }
         url = render(tool.get("body", ""), url_ctx).strip()

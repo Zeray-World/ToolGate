@@ -592,8 +592,8 @@ def seed_if_empty(store: Store) -> None:
             "enabled": True,
         })
 
-    if store.list_tools():
-        return
+    existing_tools = store.list_tools()
+    by_slug = {t["slug"]: t for t in existing_tools}
 
     samples = [
         {
@@ -642,4 +642,13 @@ def seed_if_empty(store: Store) -> None:
         },
     ]
     for s in samples:
-        store.save_tool(s)
+        if s["slug"] in by_slug:
+            # 老用户数据库中已存在的内置示例：默认内容有更新时同步刷新（保留 id 与启用状态）
+            old = by_slug[s["slug"]]
+            if (old.get("body") != s["body"] or old.get("params") != s["params"]
+                    or old.get("action") != s["action"]):
+                updated = dict(s, id=old["id"], enabled=old.get("enabled", True))
+                store.save_tool(updated)
+        elif not existing_tools:
+            # 仅首次空库时补齐全部示例；用户主动删掉过的示例不强行加回
+            store.save_tool(s)
