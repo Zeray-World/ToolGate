@@ -389,7 +389,6 @@
 
   $("loginBtn").onclick = function(){
     var k = $("keyInput").value.trim();
-    if(!k){ $("loginErr").textContent = "请先填入 API Key。"; return; }
     login(k);
   };
   $("keyInput").onkeydown = function(e){

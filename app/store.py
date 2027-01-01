@@ -631,7 +631,7 @@ def seed_if_empty(store: Store) -> None:
             "slug": "notepad",
             "method": "GET",
             "action": "open",
-            "body": "notepad.exe",
+            "body": "notepad.exe \"{{file}}\"",
             "params": [
                 {"name": "file", "type": "text", "required": False,
                  "default": "", "desc": "可选，要打开的 txt 路径"},

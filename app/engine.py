@@ -32,7 +32,7 @@ from .store import ACTION_MIN_ROLE, ROLE_LEVEL
 
 # ---------------------------------------------------------------- 模板渲染
 
-_PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
+_PLACEHOLDER = re.compile(r"\{\{\s*([^\W\d]\w*)\s*\}\}")
 
 
 class TemplateError(Exception):
@@ -266,10 +266,15 @@ def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
             return False, "", str(e)
 
     if action == "http":
-        url = render(tool.get("body", ""), ctx).strip()
+        # 先对参数值做 URL 编码，避免 &、=、# 等字符被当成 URL 分隔符
+        url_ctx = {
+            k: urllib.parse.quote(str(v), safe="") if v is not None else ""
+            for k, v in ctx.items()
+        }
+        url = render(tool.get("body", ""), url_ctx).strip()
         if not url.lower().startswith(("http://", "https://")):
             return False, "", f"转发地址不合法：{url}"
-        # 参数里带中文、空格等字符时必须编码，保留 URL 结构与已写好的 %XX 不被二次编码
+        # 保留 URL 结构与已编码的 %XX，不被二次编码
         url = urllib.parse.quote(url, safe=":/?#[]@!$&'()*+,;=%")
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "LocalToolAPI/1.0"})
@@ -284,6 +289,7 @@ def execute(tool: dict, params: dict, settings: dict) -> tuple[bool, str, str]:
         if not target:
             return False, "", "未配置要启动的程序"
         prog, extra = split_program(target)
+        extra = [a for a in extra if a != ""]
         if not prog:
             return False, "", "未配置要启动的程序"
         try:
